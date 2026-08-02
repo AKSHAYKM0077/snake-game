@@ -2,5 +2,4 @@
 .vercel/
 node_modules/
 *.log
-deploy_web.cmd
-git_init.cmd
+*.cmd
