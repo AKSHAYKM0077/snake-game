@@ -5,6 +5,7 @@
 #include <emscripten.h>
 #include <vector>
 #include <cstdlib>
+#include <cmath>
 #include <string>
 
 static const int COLS = 24, ROWS = 24, CELL = 24;
@@ -34,6 +35,51 @@ static int score = 0, best = 0, rewinds = 3;
 static bool crashed = false, over = false, paused = false;
 static double stepMs = 140.0, acc = 0.0, lastNow = 0.0;
 static std::vector<Snapshot> hist;
+
+// ---- Home screen + skin customization ----
+enum GState { MENU, PLAYING };
+static GState state = MENU;
+static int skin = 0;   // chosen on the home screen (set from JS)
+
+struct Col { Uint8 r, g, b; };
+
+static Col hsv2rgb(float h, float s, float v) {
+    float c = v * s;
+    float x = c * (1.0f - fabsf(fmodf(h / 60.0f, 2.0f) - 1.0f));
+    float m = v - c, r = 0, g = 0, b = 0;
+    if (h < 60)       { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; }
+    else if (h < 300) { r = x; b = c; }
+    else              { r = c; b = x; }
+    return { (Uint8)((r + m) * 255), (Uint8)((g + m) * 255), (Uint8)((b + m) * 255) };
+}
+
+static Col headCol() {
+    switch (skin) {
+        case 1: return {88, 176, 240};
+        case 2: return {255, 154, 90};
+        case 3: return {255, 92, 240};
+        case 4: return {235, 235, 240};
+        case 5: return {255, 255, 255};
+        default: return {120, 220, 120};
+    }
+}
+
+static Col bodyCol(int i) {
+    if (skin == 5) return hsv2rgb((float)((i * 14) % 360), 0.72f, 0.92f);
+    Col base;
+    switch (skin) {
+        case 1: base = {60, 150, 230}; break;
+        case 2: base = {230, 130, 60}; break;
+        case 3: base = {210, 70, 205}; break;
+        case 4: base = {175, 175, 190}; break;
+        default: base = {70, 200, 90}; break;
+    }
+    float f = 1.0f - i * 0.02f; if (f < 0.5f) f = 0.5f;
+    return { (Uint8)(base.r * f), (Uint8)(base.g * f), (Uint8)(base.b * f) };
+}
 
 // ---- JS bridges (HUD + overlay + best score via DOM/localStorage) ----
 static void updateHud() {
@@ -167,6 +213,7 @@ static void step() {
 }
 
 static void handleKey(SDL_Keycode k) {
+    if (state == MENU) return;
     switch (k) {
         case SDLK_UP: case SDLK_w:    setDir(0, -1); break;
         case SDLK_DOWN: case SDLK_s:  setDir(0, 1); break;
@@ -199,13 +246,10 @@ static void render() {
     // Food (gold = rewind charge, red = normal).
     if (foodGold) fillCell(food.x, food.y, 2, 240, 200, 60);
     else          fillCell(food.x, food.y, 2, 220, 60, 70);
-    // Snake.
+    // Snake (colors depend on the chosen skin).
     for (int i = 0; i < (int)snake.size(); i++) {
-        if (i == 0) fillCell(snake[i].x, snake[i].y, 1, 120, 220, 120);
-        else {
-            int shade = 180 - i * 2; if (shade < 90) shade = 90;
-            fillCell(snake[i].x, snake[i].y, 1, 60, (Uint8)shade, 90);
-        }
+        Col c = (i == 0) ? headCol() : bodyCol(i);
+        fillCell(snake[i].x, snake[i].y, 1, c.r, c.g, c.b);
     }
     SDL_RenderPresent(gRen);
 }
@@ -215,11 +259,29 @@ static void mainLoop() {
     while (SDL_PollEvent(&e)) {
         if (e.type == SDL_KEYDOWN) handleKey(e.key.keysym.sym);
     }
+
+    // Return-to-home request from the Home button.
+    if (EM_ASM_INT({ return window.snakeHome ? 1 : 0; })) {
+        EM_ASM({ window.snakeHome = false; window.snakeStart = false; });
+        state = MENU; over = paused = crashed = false; setOverlay("", "");
+    }
+
+    if (state == MENU) {
+        skin = EM_ASM_INT({ return (window.snakeSkin | 0); });   // live preview color
+        if (EM_ASM_INT({ return window.snakeStart ? 1 : 0; })) {
+            reset();
+            state = PLAYING;
+            lastNow = 0.0;
+        } else {
+            render();
+            return;
+        }
+    }
+
     double now = emscripten_get_now();
     if (lastNow == 0.0) lastNow = now;
     double dt = now - lastNow;
     lastNow = now;
-
     if (!over && !paused && !crashed) {
         acc += dt;
         while (acc >= stepMs) { acc -= stepMs; if (crashed || over) break; step(); }
@@ -233,6 +295,7 @@ int main() {
     best = loadBest();
     srand((unsigned)SDL_GetTicks());
     reset();
+    state = MENU;   // start on the home screen
     emscripten_set_main_loop(mainLoop, 0, 1);
     return 0;
 }

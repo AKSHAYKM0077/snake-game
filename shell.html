@@ -37,6 +37,32 @@
     .hint { font-size: 13px; color: #8a8a99; text-align: center; line-height: 1.7; }
     kbd { background: #22222c; border: 1px solid #333; border-bottom-width: 2px;
       border-radius: 5px; padding: 1px 6px; font-size: 12px; color: #ddd; }
+    /* Home / skin picker */
+    #home {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 14px;
+      background: rgba(10, 10, 16, 0.92); border-radius: 10px; padding: 16px; text-align: center;
+    }
+    .home-title { font-size: 24px; font-weight: 800; }
+    .skins { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .skin {
+      cursor: pointer; border: 2px solid #333; border-radius: 10px; padding: 10px 8px;
+      background: #16161e; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 92px;
+    }
+    .skin.sel { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,.2); }
+    .sw { width: 44px; height: 44px; border-radius: 8px; }
+    .skin span { font-size: 12px; color: #ccc; }
+    #playBtn {
+      cursor: pointer; font-size: 18px; font-weight: 700; color: #0c0c10;
+      background: #78dc78; border: none; border-radius: 10px; padding: 10px 28px;
+    }
+    #playBtn:hover { filter: brightness(1.06); }
+    .home-hint { font-size: 12px; color: #9a9aa8; }
+    #homeBtn {
+      cursor: pointer; background: #22222c; color: #ddd; border: 1px solid #333;
+      border-radius: 8px; padding: 6px 14px; font-size: 13px;
+    }
+    #homeBtn:hover { background: #2b2b38; }
   </style>
 </head>
 <body>
@@ -52,15 +78,23 @@
     <div class="stage">
       <canvas id="canvas" width="576" height="576" tabindex="-1"></canvas>
       <div id="overlay"><div id="otitle"></div><div id="osub"></div></div>
+      <div id="home">
+        <div class="home-title">Choose your snake</div>
+        <div class="skins" id="skins"></div>
+        <button id="playBtn">▶ Play</button>
+        <div class="home-hint">Arrows / WASD move · R rewind a crash · P pause</div>
+      </div>
     </div>
     <div class="hint">
       <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> / <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move
       &nbsp;·&nbsp; <kbd>P</kbd> pause &nbsp;·&nbsp; <kbd>R</kbd> rewind after a crash<br />
       Golden apples 🟡 grant an extra rewind charge. Swipe on touch devices.
     </div>
+    <button id="homeBtn">🏠 Home / Change skin</button>
   </div>
 
   <script>
+    window.snakeSkin = 0; window.snakeStart = false; window.snakeHome = false;
     var Module = {
       canvas: (function () { return document.getElementById('canvas'); })(),
       print: function () {},
@@ -86,6 +120,40 @@
         else key(dy > 0 ? 40 : 38);
         start = null;
       }, { passive: true });
+    })();
+    // Home screen: build skin swatches and wire Play / Home buttons.
+    (function () {
+      var SKINS = [
+        { name: 'Classic', c: '#46c85a' },
+        { name: 'Ocean',   c: '#3c96e6' },
+        { name: 'Sunset',  c: '#e6823c' },
+        { name: 'Neon',    c: '#d246cd' },
+        { name: 'Mono',    c: '#b0b0be' },
+        { name: 'Rainbow', c: 'linear-gradient(90deg,#ff5b5b,#ffd85b,#5bff7a,#5bd0ff,#b45bff)' }
+      ];
+      var wrap = document.getElementById('skins');
+      SKINS.forEach(function (s, i) {
+        var d = document.createElement('div');
+        d.className = 'skin' + (i === 0 ? ' sel' : '');
+        var sw = document.createElement('div'); sw.className = 'sw'; sw.style.background = s.c;
+        var nm = document.createElement('span'); nm.textContent = s.name;
+        d.appendChild(sw); d.appendChild(nm);
+        d.onclick = function () {
+          window.snakeSkin = i;
+          Array.prototype.forEach.call(wrap.children, function (c) { c.classList.remove('sel'); });
+          d.classList.add('sel');
+        };
+        wrap.appendChild(d);
+      });
+      document.getElementById('playBtn').onclick = function () {
+        window.snakeStart = true;
+        document.getElementById('home').style.display = 'none';
+        var c = document.getElementById('canvas'); if (c) c.focus();
+      };
+      document.getElementById('homeBtn').onclick = function () {
+        window.snakeStart = false; window.snakeHome = true;
+        document.getElementById('home').style.display = 'flex';
+      };
     })();
   </script>
   {{{ SCRIPT }}}
