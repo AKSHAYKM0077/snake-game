@@ -63,6 +63,16 @@
       border-radius: 8px; padding: 6px 14px; font-size: 13px;
     }
     #homeBtn:hover { background: #2b2b38; }
+    .opts { display: flex; flex-direction: column; gap: 8px; }
+    .optrow { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+    .optlabel { font-size: 13px; color: #b9b9c6; width: 74px; text-align: left; }
+    .seg { display: inline-flex; border: 1px solid #333; border-radius: 8px; overflow: hidden; }
+    .seg button {
+      cursor: pointer; background: #16161e; color: #cfcfd8; border: none;
+      padding: 6px 12px; font-size: 13px; border-right: 1px solid #333;
+    }
+    .seg button:last-child { border-right: none; }
+    .seg button.on { background: #3a3a4a; color: #fff; }
   </style>
 </head>
 <body>
@@ -74,6 +84,7 @@
       <div>Length: <b id="length">3</b></div>
       <div>Best: <b id="best">0</b></div>
       <div class="gold">⟲ Rewinds: <b id="rewinds">3</b></div>
+      <div>Mode: <b id="mode">Normal · Solid</b></div>
     </div>
     <div class="stage">
       <canvas id="canvas" width="576" height="576" tabindex="-1"></canvas>
@@ -81,6 +92,23 @@
       <div id="home">
         <div class="home-title">Choose your snake</div>
         <div class="skins" id="skins"></div>
+        <div class="opts">
+          <div class="optrow"><span class="optlabel">Difficulty</span>
+            <div class="seg" id="diffSeg">
+              <button data-v="0">Easy</button><button data-v="1" class="on">Normal</button><button data-v="2">Hard</button>
+            </div>
+          </div>
+          <div class="optrow"><span class="optlabel">Walls</span>
+            <div class="seg" id="modeSeg">
+              <button data-v="0" class="on">Solid</button><button data-v="1">Wrap</button>
+            </div>
+          </div>
+          <div class="optrow"><span class="optlabel">Sound</span>
+            <div class="seg" id="soundSeg">
+              <button data-v="1" class="on">On</button><button data-v="0">Off</button>
+            </div>
+          </div>
+        </div>
         <button id="playBtn">▶ Play</button>
         <div class="home-hint">Arrows / WASD move · R rewind a crash · P pause</div>
       </div>
@@ -95,6 +123,25 @@
 
   <script>
     window.snakeSkin = 0; window.snakeStart = false; window.snakeHome = false;
+    window.snakeDiff = 1; window.snakeWrap = 0; window.sfxOn = true;
+    window.sfx = function (kind) {
+      if (!window.sfxOn) return;
+      try {
+        var ac = window._ac || (window._ac = new (window.AudioContext || window.webkitAudioContext)());
+        var o = ac.createOscillator(), g = ac.createGain();
+        var f = 520, type = 'square', dur = 0.07;
+        if (kind === 'gold') { f = 880; type = 'triangle'; dur = 0.14; }
+        else if (kind === 'crash') { f = 150; type = 'sawtooth'; dur = 0.22; }
+        else if (kind === 'rewind') { f = 300; type = 'sine'; dur = 0.18; }
+        o.type = type; o.frequency.setValueAtTime(f, ac.currentTime);
+        if (kind === 'rewind') o.frequency.exponentialRampToValueAtTime(640, ac.currentTime + dur);
+        g.gain.setValueAtTime(0.0001, ac.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.25, ac.currentTime + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + dur);
+        o.connect(g); g.connect(ac.destination);
+        o.start(); o.stop(ac.currentTime + dur + 0.02);
+      } catch (e) {}
+    };
     var Module = {
       canvas: (function () { return document.getElementById('canvas'); })(),
       print: function () {},
@@ -145,9 +192,31 @@
         };
         wrap.appendChild(d);
       });
+      function seg(id, cb) {
+        var el = document.getElementById(id);
+        Array.prototype.forEach.call(el.children, function (b) {
+          b.onclick = function () {
+            Array.prototype.forEach.call(el.children, function (x) { x.classList.remove('on'); });
+            b.classList.add('on');
+            cb(parseInt(b.getAttribute('data-v'), 10));
+            updateModeLabel();
+          };
+        });
+      }
+      var DIFF = ['Easy', 'Normal', 'Hard'];
+      function updateModeLabel() {
+        var el = document.getElementById('mode');
+        if (el) el.textContent = DIFF[window.snakeDiff | 0] + ' · ' + (window.snakeWrap ? 'Wrap' : 'Solid');
+      }
+      seg('diffSeg', function (v) { window.snakeDiff = v; });
+      seg('modeSeg', function (v) { window.snakeWrap = v; });
+      seg('soundSeg', function (v) { window.sfxOn = (v === 1); });
+      updateModeLabel();
+
       document.getElementById('playBtn').onclick = function () {
         window.snakeStart = true;
         document.getElementById('home').style.display = 'none';
+        try { if (window._ac) window._ac.resume(); } catch (e) {}
         var c = document.getElementById('canvas'); if (c) c.focus();
       };
       document.getElementById('homeBtn').onclick = function () {

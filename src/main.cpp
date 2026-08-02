@@ -40,6 +40,10 @@ static std::vector<Snapshot> hist;
 enum GState { MENU, PLAYING };
 static GState state = MENU;
 static int skin = 0;   // chosen on the home screen (set from JS)
+static int difficulty = 1;      // 0 easy, 1 normal, 2 hard
+static bool wrap = false;       // wrap-around (portal) walls
+static int speedStep = 4;       // ms shaved off per apple
+static std::vector<P> obstacles;
 
 struct Col { Uint8 r, g, b; };
 
@@ -108,6 +112,9 @@ static int loadBest() {
 static void saveBest() {
     EM_ASM({ localStorage.setItem('snakeBest', '' + $0); }, best);
 }
+static void playSfx(const char* k) {
+    EM_ASM({ if (window.sfx) window.sfx(UTF8ToString($0)); }, k);
+}
 
 static void refreshOverlay() {
     if (over) {
@@ -130,8 +137,25 @@ static void spawnFood() {
         food.y = rand() % ROWS;
         on = false;
         for (const auto& s : snake) if (s.x == food.x && s.y == food.y) { on = true; break; }
+        if (!on) for (const auto& o : obstacles) if (o.x == food.x && o.y == food.y) { on = true; break; }
     } while (on);
     foodGold = (rand() % 100) < 14;   // ~14% chance of a golden apple
+}
+
+static void genObstacles() {
+    obstacles.clear();
+    if (difficulty < 2) return;   // obstacles only on Hard
+    int cy = ROWS / 2;
+    int tries = 0;
+    while ((int)obstacles.size() < 10 && tries < 500) {
+        tries++;
+        P o{ rand() % COLS, rand() % ROWS };
+        if (o.y >= cy - 1 && o.y <= cy + 1) continue;   // keep the start row clear
+        if (o.x < 2 || o.x >= COLS - 2) continue;
+        bool dup = false;
+        for (const auto& e : obstacles) if (e.x == o.x && e.y == o.y) { dup = true; break; }
+        if (!dup) obstacles.push_back(o);
+    }
 }
 
 static void reset() {
@@ -144,9 +168,13 @@ static void reset() {
     score = 0;
     rewinds = 3;
     crashed = over = paused = false;
-    stepMs = 140.0;
+    difficulty = EM_ASM_INT({ return (window.snakeDiff | 0); });
+    wrap = EM_ASM_INT({ return (window.snakeWrap ? 1 : 0); }) != 0;
+    stepMs = difficulty == 0 ? 170.0 : (difficulty == 2 ? 100.0 : 140.0);
+    speedStep = difficulty == 0 ? 3 : (difficulty == 2 ? 6 : 4);
     acc = 0.0;
     hist.clear();
+    genObstacles();
     spawnFood();
     updateHud();
     refreshOverlay();
@@ -176,6 +204,7 @@ static void doRewind() {
     rewinds--;
     crashed = false;
     acc = 0.0;
+    playSfx("rewind");
     updateHud();
     refreshOverlay();
 }
@@ -185,15 +214,27 @@ static void step() {
     dirx = pdx; diry = pdy;
     P head{snake[0].x + dirx, snake[0].y + diry};
 
-    bool hitWall = head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS;
-    bool grow = !hitWall && head.x == food.x && head.y == food.y;
+    bool hitWall = false;
+    if (wrap) {
+        if (head.x < 0) head.x = COLS - 1; else if (head.x >= COLS) head.x = 0;
+        if (head.y < 0) head.y = ROWS - 1; else if (head.y >= ROWS) head.y = 0;
+    } else {
+        hitWall = head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS;
+    }
+
+    bool hitObstacle = false;
+    if (!hitWall)
+        for (const auto& o : obstacles) if (o.x == head.x && o.y == head.y) { hitObstacle = true; break; }
+
+    bool grow = !hitWall && !hitObstacle && head.x == food.x && head.y == food.y;
     bool hitSelf = false;
-    if (!hitWall) {
+    if (!hitWall && !hitObstacle) {
         for (int i = 0; i < (int)snake.size() - (grow ? 0 : 1); i++)
             if (snake[i].x == head.x && snake[i].y == head.y) { hitSelf = true; break; }
     }
 
-    if (hitWall || hitSelf) {
+    if (hitWall || hitObstacle || hitSelf) {
+        playSfx("crash");
         if (rewinds > 0) { crashed = true; }
         else { over = true; if (score > best) { best = score; saveBest(); } }
         refreshOverlay();
@@ -202,8 +243,8 @@ static void step() {
 
     snake.insert(snake.begin(), head);
     if (grow) {
-        if (foodGold) { score += 30; if (rewinds < 9) rewinds++; }
-        else          { score += 10; if (stepMs > 60) stepMs -= 4; }
+        if (foodGold) { score += 30; if (rewinds < 9) rewinds++; playSfx("gold"); }
+        else          { score += 10; if (stepMs > 55) stepMs -= speedStep; playSfx("eat"); }
         spawnFood();
     } else {
         snake.pop_back();
@@ -243,6 +284,8 @@ static void render() {
             SDL_Rect rc{ x * CELL, y * CELL, CELL, CELL };
             SDL_RenderFillRect(gRen, &rc);
         }
+    // Obstacles (Hard mode).
+    for (const auto& o : obstacles) fillCell(o.x, o.y, 2, 92, 92, 108);
     // Food (gold = rewind charge, red = normal).
     if (foodGold) fillCell(food.x, food.y, 2, 240, 200, 60);
     else          fillCell(food.x, food.y, 2, 220, 60, 70);
